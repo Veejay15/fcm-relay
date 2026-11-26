@@ -37,8 +37,10 @@ async function sendToDevice(deviceId, type = 'couple') {
   const tokenSnapshot = await db.ref(`fcmTokens/${deviceId}`).get();
   const fcmToken = tokenSnapshot.val();
 
-  // Always write to database as fallback (reaches the app only while it is running).
-  await db.ref(`remoteSchedule/${deviceId}`).set('trigger');
+  // Note: we intentionally do NOT write remoteSchedule here. FCM delivers to the app
+  // whether it is open, backgrounded or closed, and the app's remoteSchedule listener
+  // uses the phone's local mode (not the sent type), so writing it caused a second,
+  // wrong-type popup (e.g. a survey appearing alongside the story).
 
   let fcmError = null;
 
@@ -52,8 +54,8 @@ async function sendToDevice(deviceId, type = 'couple') {
         data: { type: type, deviceId: deviceId },
         // TTL = how long FCM holds the message if the phone is offline/unreachable
         // at send time. 60s was too short - a phone that just reconnected missed it.
-        // 24 hours lets FCM deliver whenever the phone next comes back online.
-        android: { priority: 'high', ttl: 24 * 60 * 60 * 1000 }
+        // 1 week lets FCM deliver whenever the phone next comes back online.
+        android: { priority: 'high', ttl: 7 * 24 * 60 * 60 * 1000 }
       });
       console.log(`✅ FCM sent to ${deviceId} (${messageId})`);
       return { success: true, method: 'FCM', messageId };
@@ -73,8 +75,8 @@ async function sendToDevice(deviceId, type = 'couple') {
     console.warn(`⚠️ No FCM token stored for ${deviceId}`);
   }
 
-  console.log(`📝 Database trigger for ${deviceId}`);
-  return { success: true, method: 'database', fcmError };
+  console.warn(`⚠️ Not delivered to ${deviceId} (no working FCM token): ${fcmError}`);
+  return { success: false, method: 'none', fcmError };
 }
 
 // Phone-to-phone: a phone writes to triggerRequests/{deviceId} and this listener
